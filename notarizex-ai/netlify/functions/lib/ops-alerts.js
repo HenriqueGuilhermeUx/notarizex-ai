@@ -31,4 +31,17 @@ async function sendOpsAlert(subject,text,options={}){
   return{sent:true};
 }
 
-module.exports={sendOpsAlert};
+async function sendCustomerEmail(to,subject,text){
+  const key=env('RESEND_API_KEY');
+  const email=clean(to,260);
+  if(!key||!email||!email.includes('@'))return{sent:false,reason:'not_configured'};
+  const r=await fetch('https://api.resend.com/emails',{
+    method:'POST',
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
+    body:JSON.stringify({from:'SmartBots <noreply@smartbots.club>',to:email,subject:clean(subject,180),text:clean(text,8000)})
+  });
+  if(!r.ok){console.error('[CustomerEmail] Resend',r.status,(await r.text()).slice(0,400));return{sent:false,reason:'resend_error'}}
+  return{sent:true};
+}
+
+module.exports={sendOpsAlert,sendCustomerEmail};
