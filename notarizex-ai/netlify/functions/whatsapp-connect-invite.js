@@ -1,3 +1,4 @@
+const { EMAIL_FROM } = require('./lib/email-from');
 const crypto=require('crypto');
 const fetch=require('node-fetch');
 const whatsappConfig=require('./whatsapp-config');
@@ -24,7 +25,7 @@ async function requestAssistedHelp(bot,selectedMode){
   if(item&&!item.notified_at&&process.env.RESEND_API_KEY){
     const to=clean(process.env.SMARTBOTS_ALERT_EMAIL||process.env.SUPPORT_EMAIL||'henriquecampos66@gmail.com');
     const lines=[`Empresa: ${bot.company_name||bot.bot_id}`,`Contato: ${bot.owner_name||'-'}`,`E-mail: ${bot.owner_email||bot.email||'-'}`,`WhatsApp: ${bot.owner_whatsapp||'-'}`,`Cenário informado: ${mode}`,'','Cliente pediu ajuda para conectar o WhatsApp ao SmartBots.'];
-    const mail=await fetch('https://api.resend.com/emails',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.RESEND_API_KEY},body:JSON.stringify({from:'SmartBots <smartbots@auth.f-insight.org>',to,subject:`SmartBots: ajuda de WhatsApp — ${bot.company_name||bot.bot_id}`,text:lines.join('\n')})}).catch(()=>null);
+    const mail=await fetch('https://api.resend.com/emails',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.RESEND_API_KEY},body:JSON.stringify({from:EMAIL_FROM,to,subject:`SmartBots: ajuda de WhatsApp — ${bot.company_name||bot.bot_id}`,text:lines.join('\n')})}).catch(()=>null);
     if(mail&&mail.ok){await db('smartbot_whatsapp_onboarding_help?id=eq.'+encodeURIComponent(item.id),{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify({notified_at:now,updated_at:now})});item.notified_at=now;}
   }
   return item;

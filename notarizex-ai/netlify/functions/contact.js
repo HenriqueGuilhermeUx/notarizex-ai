@@ -1,3 +1,4 @@
+const { EMAIL_FROM } = require('./lib/email-from');
 const fetch = require('node-fetch');
 
 exports.handler = async (event) => {
@@ -32,7 +33,7 @@ Responda o mais rápido possível!
                 'Authorization': `Bearer ${RESEND_API_KEY}`
             },
             body: JSON.stringify({
-                from: 'SmartBots <noreply@smartbots.club>',
+                from: EMAIL_FROM,
                 to: 'corporate@alternativeventures.com.br',
                 subject: `Solicitação Empresarial: ${name}`,
                 text: emailContent

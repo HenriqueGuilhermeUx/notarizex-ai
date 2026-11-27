@@ -1,3 +1,4 @@
+const { EMAIL_FROM } = require('./lib/email-from');
 const crypto=require('crypto');
 const fetch=require('node-fetch');
 
@@ -11,7 +12,7 @@ function safeEqual(a,b){if(!a||!b)return false;const x=Buffer.from(String(a)),y=
 async function db(path,opt={}){const url=process.env.SUPABASE_URL,key=process.env.SUPABASE_SERVICE_ROLE_KEY;if(!url||!key)throw new Error('Supabase service role não configurado.');return fetch(url+'/rest/v1/'+path,{...opt,headers:{'Content-Type':'application/json',apikey:key,Authorization:'Bearer '+key,...(opt.headers||{})}})}
 async function rows(res,label){if(!res.ok)throw new Error(label+': '+(await res.text()).slice(0,700));const raw=await res.text();return raw?JSON.parse(raw):[]}
 function allowedEmail(value){const configured=email(process.env.SMARTBOTS_ADMIN_EMAIL);return Boolean(configured&&value&&safeEqual(value,configured))}
-async function sendCode(to,code){const key=process.env.RESEND_API_KEY;if(!key)throw new Error('Serviço de e-mail não configurado.');const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({from:'SmartBots <noreply@smartbots.club>',to,subject:'Seu código de acesso SmartBots',text:`Seu código de acesso administrativo é ${code}. Ele expira em 10 minutos. Se você não solicitou este código, ignore esta mensagem.`})});if(!r.ok)throw new Error('Não foi possível enviar o código: '+(await r.text()).slice(0,300))}
+async function sendCode(to,code){const key=process.env.RESEND_API_KEY;if(!key)throw new Error('Serviço de e-mail não configurado.');const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify({from:EMAIL_FROM,to,subject:'Seu código de acesso SmartBots',text:`Seu código de acesso administrativo é ${code}. Ele expira em 10 minutos. Se você não solicitou este código, ignore esta mensagem.`})});if(!r.ok)throw new Error('Não foi possível enviar o código: '+(await r.text()).slice(0,300))}
 async function requestCode(addr){
   if(!allowedEmail(addr))return;
   const since=new Date(Date.now()-10*60*1000).toISOString();

@@ -1,3 +1,4 @@
+const { EMAIL_FROM } = require('./email-from');
 const fetch=require('node-fetch');
 
 function env(name){return String(process.env[name]||'').trim()}
@@ -17,7 +18,7 @@ async function sendOpsAlert(subject,text,options={}){
     method:'POST',
     headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
     body:JSON.stringify({
-      from:'SmartBots <noreply@smartbots.club>',
+      from:EMAIL_FROM,
       to,
       subject:clean(subject,180),
       text:body

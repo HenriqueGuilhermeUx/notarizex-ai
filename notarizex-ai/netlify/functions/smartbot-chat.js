@@ -1,3 +1,4 @@
+const { EMAIL_FROM } = require('./lib/email-from');
 const fetch = require('node-fetch');
 const OpenAI = require('openai');
 
@@ -100,7 +101,7 @@ async function sendOwnerEmail({ bot, botId, channel, message, intent, botReply, 
   const to = clean(bot.owner_email || bot.email); if (!to) return false;
   const company = bot.company_name || 'SmartBot';
   const subject = `Novo lead ${temperature || 'hot'} no SmartBot - ${company}`;
-  const from = process.env.RESEND_FROM || 'SmartBots <onboarding@resend.dev>';
+  const from = EMAIL_FROM;
   const dashboardUrl = 'https://smartbots.club/operacao.html';
   const html = `<div style="font-family:Arial,sans-serif;background:#f6f7f9;padding:24px"><div style="max-width:640px;margin:auto;background:white;border-radius:14px;padding:24px;border:1px solid #e5e7eb"><h2 style="margin:0 0 8px;color:#111827">Novo contato captado pelo SmartBot</h2><p><b>Empresa:</b> ${company}</p><p><b>Nome:</b> ${name || 'não informado'}</p><p><b>Canal:</b> ${channel}</p><p><b>Intenção:</b> ${intent}</p><p><b>Temperatura:</b> ${temperature}</p><p><b>Telefone:</b> ${phone || 'não informado'}</p><p><b>E-mail:</b> ${email || 'não informado'}</p><p><b>Mensagem:</b><br>${String(message || '').replace(/</g, '&lt;')}</p><p><b>Resposta do bot:</b><br>${String(botReply || '').replace(/</g, '&lt;')}</p><p><b>Próxima ação:</b><br>${nextAction(intent)}</p><p style="margin-top:24px"><a href="${dashboardUrl}" style="background:#00cc6f;color:#07110b;padding:12px 16px;border-radius:10px;text-decoration:none;font-weight:bold">Abrir operação SmartBots</a></p><p style="font-size:12px;color:#6b7280;margin-top:24px">Bot ID: ${botId}</p></div></div>`;
   try { const res = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to, subject, html }) }); return res.ok; } catch (error) { console.error('[SmartBot Email]', error.message); return false; }
