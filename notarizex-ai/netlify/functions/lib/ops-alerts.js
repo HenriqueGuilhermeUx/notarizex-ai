@@ -38,7 +38,7 @@ async function sendCustomerEmail(to,subject,text){
   const r=await fetch('https://api.resend.com/emails',{
     method:'POST',
     headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
-    body:JSON.stringify({from:'SmartBots <noreply@smartbots.club>',to:email,subject:clean(subject,180),text:clean(text,8000)})
+    body:JSON.stringify({from:EMAIL_FROM,to:email,subject:clean(subject,180),text:clean(text,8000)})
   });
   if(!r.ok){console.error('[CustomerEmail] Resend',r.status,(await r.text()).slice(0,400));return{sent:false,reason:'resend_error'}}
   return{sent:true};
