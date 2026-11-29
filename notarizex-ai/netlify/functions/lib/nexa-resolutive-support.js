@@ -18,6 +18,9 @@ function answer(message) {
   if (/golpe|fraude|roub|hack|phishing|acesso indevido|conta (?:foi )?invadida|operacao nao reconhecida|perdi o celular|suspeita de invasao/.test(m))
     return handoff('nexa_security_incident','security',
       'Se suspeitar de fraude ou acesso indevido, não confirme novas operações. Procure imediatamente a equipe pelos canais oficiais da Nexa e revise suas sessões na conta se ainda tiver acesso. Este bot não bloqueia transações nem consulta seu cadastro.');
+  if (/esqueci (?:a |minha )?senha|redefinir (?:a |minha )?senha|recuperar (?:a |minha )?senha|trocar (?:a |minha )?senha|codigo (?:de |da )?(?:recuperacao|senha)|codigo (?:nao |não )?chegou/.test(m))
+    return handoff('nexa_password_recovery_help','account_access',
+      'Acesse a recuperação oficial em https://trynexa.com.br/recuperar-senha e solicite um código pelo canal disponível. Se ele não chegar, procure a equipe Nexa para atendimento; este chat não recebe nem confere códigos e nunca altera sua senha.');
   if (/nao consigo acessar|login bloqueado|conta bloqueada|recuperacao falhou/.test(m))
     return handoff('nexa_account_access_blocked','account_access',
       'Para recuperar o acesso, entre somente pelo portal oficial '+PORTAL+' e procure a recuperação de conta. Se não funcionar, solicite análise da equipe; este bot não desbloqueia usuários.');
