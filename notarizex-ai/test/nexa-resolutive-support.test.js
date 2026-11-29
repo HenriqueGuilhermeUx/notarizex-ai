@@ -46,3 +46,19 @@ test('other SmartBots are not intercepted and unrelated prompts still use curren
   assert.equal(answer('Qual a previsão do tempo?'),null);
   assert.equal(whatsapp('Qual a previsão do tempo?'),null);
 });
+
+test('Theo guides password recovery to the official Nexa link without receiving codes',()=>{
+  const p=whatsapp('Esqueci minha senha');
+  assert.equal(p.handled,true);
+  assert.equal(p.handoffRequested,true);
+  assert.equal(p.reason,'nexa_password_recovery_help');
+  assert.match(p.reply,/https:\/\/trynexa\.com\.br\/recuperar-senha/);
+  assert.match(p.reply,/este chat não recebe nem confere códigos/);
+  assert.doesNotMatch(p.reply,/código enviado com sucesso|senha alterada/i);
+});
+test('password reset request does not confirm caller identity from WhatsApp',()=>{
+  const p=answer('O codigo de senha nao chegou');
+  assert.equal(p.kind,'handoff');
+  assert.match(p.reply,/procure a equipe Nexa/i);
+  assert.doesNotMatch(p.reply,/alterei sua senha|confirmei sua conta/i);
+});
