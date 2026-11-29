@@ -70,6 +70,11 @@ async function startConnection(){
     var d=await callApi({action:'connect_start',botId:s.botId,clientToken:s.clientToken});
     applyConfig(d.config);
     if(d.alreadyConnected){setResult('Este SmartBot já tem um WhatsApp conectado.',true);return}
+    if(d.preparing){
+      el('setupInfo').textContent='';
+      setResult(d.message||'Sua conexão do WhatsApp entrou na fila de ativação. Avisaremos por e-mail assim que estiver liberada.',true);
+      return;
+    }
     if(!d.setupUrl)throw new Error('A Kapso não retornou o link de conexão.');
     el('setupInfo').textContent=d.expiresAt?'Link válido até '+new Date(d.expiresAt).toLocaleString('pt-BR'):'';
     setResult('Abrindo o fluxo oficial da Meta. Conclua a conexão e você voltará ao SmartBots.',true);

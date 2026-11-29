@@ -37,7 +37,7 @@ async function startConnection(bot,existing,preferredConnectionType){
       alreadyConnected:false,
       preparing:true,
       retryAfterSeconds:30,
-      message:'Estamos preparando sua conexão do WhatsApp. Você pode continuar configurando seu SmartBot e tentar novamente em alguns instantes.'
+      message:'Seu SmartBot está ativo. A conexão do WhatsApp entrou na fila de ativação e nossa equipe libera em poucas horas — você recebe um e-mail assim que puder conectar. Enquanto isso, siga configurando respostas, horários e base de conhecimento.'
     };
   }
 

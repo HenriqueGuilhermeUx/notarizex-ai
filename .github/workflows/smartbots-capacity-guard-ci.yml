@@ -55,7 +55,7 @@ jobs:
       - name: Customer-safe capacity contract
         run: |
           grep -q "preparing:true" notarizex-ai/netlify/functions/whatsapp-config.js
-          grep -q "Estamos preparando sua conexão do WhatsApp" notarizex-ai/netlify/functions/whatsapp-config.js
+          grep -q "entrou na fila de ativação" notarizex-ai/netlify/functions/whatsapp-config.js
           grep -q "capacityPoll" notarizex-ai/conectar-whatsapp.html
           grep -q "smartbot_reserve_provider_capacity" notarizex-ai/sql/20261105_provider_capacity_guard.sql
           ! grep -q "KAPSO_CAPACITY_FULL'?503" notarizex-ai/netlify/functions/whatsapp-connect-invite.js

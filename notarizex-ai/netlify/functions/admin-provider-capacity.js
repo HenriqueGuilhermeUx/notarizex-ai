@@ -1,7 +1,7 @@
 const fetch=require('node-fetch');
 const {validateAdminSession}=require('./smartbots-admin-auth');
 const {capacitySnapshot}=require('./lib/provider-capacity');
-const {sendOpsAlert}=require('./lib/ops-alerts');
+const {sendOpsAlert,sendCustomerEmail}=require('./lib/ops-alerts');
 
 const headers={'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type, X-Admin-Session','Access-Control-Allow-Methods':'OPTIONS,POST'};
 function reply(c,b){return{statusCode:c,headers,body:JSON.stringify(b)}}
@@ -23,6 +23,31 @@ async function status(){
   const messageLimit=Number(settings&&settings.monthly_message_limit||0);
   return{...capacity,messagesThisMonth:messages,monthlyMessageLimit:messageLimit,messagePercentage:messageLimit>0?Math.round((messages/messageLimit)*1000)/10:null,thresholdPercent:Number(settings&&settings.alert_threshold_percent||80)};
 }
+// Ao liberar vagas, avisa por e-mail os primeiros clientes da fila (ordem de chegada).
+async function notifyWaitingCustomers(snapshot){
+  const slots=Math.max(0,Number(snapshot.remaining||0));
+  const queue=(snapshot.waiting||[]).slice(0,slots);
+  let sent=0;
+  for(const item of queue){
+    if(!item.owner_email)continue;
+    const r=await sendCustomerEmail(
+      item.owner_email,
+      'Seu WhatsApp já pode ser conectado ao SmartBot',
+      [
+        'Olá!',
+        '',
+        'A conexão do WhatsApp do seu SmartBot'+(item.company_name?' ('+item.company_name+')':'')+' foi liberada.',
+        'Entre no painel e clique em "Conectar meu WhatsApp" para concluir pelo fluxo oficial da Meta:',
+        'https://smartbots.club/whatsapp-config.html',
+        '',
+        'Qualquer dúvida, é só responder este e-mail.',
+        'Equipe SmartBots'
+      ].join('\n')
+    ).catch(()=>({sent:false}));
+    if(r.sent)sent++;
+  }
+  return sent;
+}
 async function update(body){
   const connectedNumberLimit=Math.max(1,Math.min(10000,Number(body.connectedNumberLimit)||0));
   const monthlyMessageLimit=Math.max(0,Math.min(100000000,Number(body.monthlyMessageLimit)||0));
@@ -37,6 +62,7 @@ async function update(body){
     : await db('smartbot_provider_settings',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(payload)});
   await rows(r,'Atualizar capacidade');
   const snapshot=await status();
+  const notified=await notifyWaitingCustomers(snapshot).catch(e=>{console.error('[AdminProviderCapacity] notify waiting:',e.message);return 0});
   await sendOpsAlert(
     'SmartBots: capacidade WhatsApp atualizada',
     [
@@ -45,6 +71,7 @@ async function update(body){
       'Em uso/conectando: '+snapshot.used,
       'Vagas restantes: '+snapshot.remaining,
       'Clientes aguardando: '+snapshot.waitingCount,
+      'Clientes avisados por e-mail agora: '+notified,
       monthlyMessageLimit?('Limite mensal de mensagens: '+monthlyMessageLimit):null
     ].filter(Boolean).join('\n'),
     {adminUrl:'https://smartbots.club/admin/capacidade'}

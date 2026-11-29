@@ -63,8 +63,8 @@ async function alertCapacityWait(provider,bot,capacity){
     'Capacidade registrada: '+String(capacity.used??'?')+'/'+String(capacity.limit??'?'),
     'Plano registrado: '+String(capacity.plan||'não informado'),
     '',
-    'O cliente não recebeu erro. A tela está mostrando que a conexão está sendo preparada.',
-    'Após ampliar a capacidade, atualize o limite em /admin/capacidade. A próxima tentativa será liberada automaticamente.'
+    'O cliente NÃO foi bloqueado: a contratação segue normal e a tela informa que a conexão está na fila de ativação.',
+    'Ação: ampliar o plano Kapso e atualizar o limite em /admin/capacidade. Os clientes na fila recebem e-mail automático para conectar.',
   ].filter(Boolean).join('\n');
   const sent=await sendOpsAlert(subject,text,{adminUrl:'https://smartbots.club/admin/capacidade'});
   if(sent.sent){
