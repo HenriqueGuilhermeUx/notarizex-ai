@@ -1,3 +1,4 @@
+const { EMAIL_FROM } = require('./lib/email-from');
 const fetch = require('node-fetch');
 
 const headers = {
@@ -94,7 +95,7 @@ async function sendCredentials(bot, product) {
       Authorization: `Bearer ${process.env.RESEND_API_KEY}`
     },
     body: JSON.stringify({
-      from: 'SmartBots <noreply@smartbots.club>',
+      from: EMAIL_FROM,
       to: bot.owner_email,
       subject: `SmartBots ativado - ${company}`,
       text: body

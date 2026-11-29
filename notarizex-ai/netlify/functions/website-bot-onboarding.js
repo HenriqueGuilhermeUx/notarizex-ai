@@ -1,3 +1,4 @@
+const { EMAIL_FROM } = require('./lib/email-from');
 const fetch=require('node-fetch');
 const crypto=require('crypto');
 const pdfParse=require('pdf-parse');
@@ -62,7 +63,7 @@ async function sendActivationEmail(apiKey,email,companyName,activationUrl,expire
   if(!apiKey||!email)return{sent:false,reason:'not_configured'};
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),6000);
   try{
-    const response=await fetch('https://api.resend.com/emails',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json',Authorization:`Bearer ${apiKey}`},body:JSON.stringify({from:'SmartBots <noreply@smartbots.club>',to:email,subject:`Seu SmartBot da ${companyName} está pronto para ativação`,text:`Seu SmartBot foi criado. Continue a ativação pelo link abaixo:\n\n${activationUrl}\n\nVocê poderá conectar o WhatsApp, testar o assistente e ativar o atendimento. O link expira em ${new Date(expiresAt).toLocaleString('pt-BR')}. Não compartilhe este link.`})});
+    const response=await fetch('https://api.resend.com/emails',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json',Authorization:`Bearer ${apiKey}`},body:JSON.stringify({from:EMAIL_FROM,to:email,subject:`Seu SmartBot da ${companyName} está pronto para ativação`,text:`Seu SmartBot foi criado. Continue a ativação pelo link abaixo:\n\n${activationUrl}\n\nVocê poderá conectar o WhatsApp, testar o assistente e ativar o atendimento. O link expira em ${new Date(expiresAt).toLocaleString('pt-BR')}. Não compartilhe este link.`})});
     if(!response.ok)throw new Error(`Resend ${response.status}: ${(await response.text()).slice(0,300)}`);
     return{sent:true};
   }finally{clearTimeout(timer)}

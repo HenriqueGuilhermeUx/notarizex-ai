@@ -1,3 +1,4 @@
+const { EMAIL_FROM } = require('./lib/email-from');
 const crypto = require('crypto');
 const fetch = require('node-fetch');
 const { createPortalSession } = require('./lib/client-portal-session');
@@ -47,7 +48,7 @@ async function sendLoginEmail(email, companyName, accessUrl) {
       method: 'POST', signal: controller.signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
-        from: 'SmartBots <smartbots@auth.f-insight.org>',
+        from: EMAIL_FROM,
         to: email,
         subject: `Acesse o painel da ${companyName}`,
         text: `Seu acesso seguro ao SmartBots está pronto.\n\nAbra o link abaixo para continuar na ${companyName}:\n\n${accessUrl}\n\nO link é de uso único e expira em 20 minutos. Se você não solicitou este acesso, ignore esta mensagem.`

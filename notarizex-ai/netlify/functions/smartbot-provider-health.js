@@ -1,3 +1,4 @@
+const { EMAIL_FROM } = require('./lib/email-from');
 const crypto = require('crypto');
 const fetch = require('node-fetch');
 
@@ -42,7 +43,7 @@ async function sendAlert(subject, text){
     method:'POST',
     headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`},
     body:JSON.stringify({
-      from:'SmartBots <smartbots@auth.f-insight.org>',
+      from:EMAIL_FROM,
       to,
       subject,
       text
