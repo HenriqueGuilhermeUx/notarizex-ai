@@ -2,7 +2,7 @@ const fetch=require('node-fetch');
 const headers={'Content-Type':'application/json','Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Content-Type','Access-Control-Allow-Methods':'OPTIONS,POST'};
 function reply(c,b){return{statusCode:c,headers,body:JSON.stringify(b)}}
 function clean(v){return String(v||'').trim()}
-async function db(path,opt={}){const url=process.env.SUPABASE_URL,key=process.env.SUPABASE_ANON_KEY;if(!url||!key)throw new Error('Supabase nao configurado');return fetch(url+'/rest/v1/'+path,{...opt,headers:{'Content-Type':'application/json',apikey:key,Authorization:'Bearer '+key,...(opt.headers||{})}})}
+async function db(path,opt={}){const url=process.env.SUPABASE_URL,key=process.env.SUPABASE_SERVICE_ROLE_KEY||process.env.SUPABASE_ANON_KEY;if(!url||!key)throw new Error('Supabase nao configurado');return fetch(url+'/rest/v1/'+path,{...opt,headers:{'Content-Type':'application/json',apikey:key,Authorization:'Bearer '+key,...(opt.headers||{})}})}
 async function auth(botId,token){if(!botId||!token)return false;const r=await db('website_bots?bot_id=eq.'+encodeURIComponent(botId)+'&client_token=eq.'+encodeURIComponent(token)+'&select=bot_id&limit=1');const a=r.ok?await r.json():[];return !!a[0]}
 async function get(path){const r=await db(path);if(!r.ok)return [];return r.json()}
 function uniqCompanies(items){const m={};items.forEach(x=>{const n=clean(x.company||x.company_name||x.business_name||x.businessName||x.notes||'');if(n)m[n]=true});return Object.keys(m).slice(0,50).map(name=>({name}))}
