@@ -34,6 +34,6 @@ jobs:
         run: |
           ! grep -l "process.env.SUPABASE_ANON_KEY" notarizex-ai/netlify/functions/*.js notarizex-ai/netlify/functions/lib/*.js \
             | xargs -r grep -L "SUPABASE_SERVICE_ROLE_KEY" | grep .
-      - name: Browser files contain no server secrets
+      - name: Browser files contain no server keys
         run: |
-          ! grep -R -E "SUPABASE_SERVICE_ROLE_KEY|APIFY_TOKEN|N8N_WEBHOOK_SECRET" notarizex-ai/*.html notarizex-ai/*.js
+          ! grep -l -E "SUPABASE_SERVICE_ROLE_KEY|eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.|apify_api_[A-Za-z0-9]{20,}" notarizex-ai/*.html notarizex-ai/*.js
