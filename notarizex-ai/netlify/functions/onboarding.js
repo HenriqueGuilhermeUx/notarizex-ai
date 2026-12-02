@@ -80,7 +80,7 @@ async function createPaymentLink({ botId, ownerName, ownerEmail, companyName }) 
 
 async function supabase(path, options = {}) {
   const baseUrl = process.env.SUPABASE_URL;
-  const apiKey = process.env.SUPABASE_ANON_KEY;
+  const apiKey = (process.env.SUPABASE_SERVICE_ROLE_KEY||process.env.SUPABASE_ANON_KEY);
   if (!baseUrl || !apiKey) throw new Error('Supabase não configurado.');
 
   return fetch(`${baseUrl}/rest/v1/${path}`, {

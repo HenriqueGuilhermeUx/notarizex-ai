@@ -6,6 +6,22 @@
 // - Staff (pessoas físicas) → staff-webhook.js
 
 const fetch = require('node-fetch');
+const crypto = require('crypto');
+const { safeEqual } = require('./lib/server-auth');
+
+// Valida a assinatura X-Twilio-Signature (HMAC-SHA1 da URL + parâmetros ordenados).
+// Ativada com TWILIO_VALIDATE_SIGNATURE=true; usa TWILIO_WEBHOOK_URL se a URL pública for diferente.
+function validTwilioSignature(event) {
+  const token = process.env.TWILIO_AUTH_TOKEN;
+  if (!token) return false;
+  const headers = event.headers || {};
+  const signature = headers['x-twilio-signature'] || headers['X-Twilio-Signature'] || '';
+  const url = process.env.TWILIO_WEBHOOK_URL || event.rawUrl || '';
+  const params = new URLSearchParams(event.body || '');
+  const data = Array.from(params.keys()).sort().reduce((acc, key) => acc + key + params.get(key), url);
+  const expected = crypto.createHmac('sha1', token).update(Buffer.from(data, 'utf-8')).digest('base64');
+  return safeEqual(signature, expected);
+}
 
 exports.handler = async (event, context) => {
   // Só aceita POST (mensagens do Twilio)
@@ -16,7 +32,13 @@ exports.handler = async (event, context) => {
     };
   }
 
-  const { SUPABASE_URL, SUPABASE_ANON_KEY } = process.env;
+  if (process.env.TWILIO_VALIDATE_SIGNATURE === 'true' && !validTwilioSignature(event)) {
+    console.warn('[Router] Assinatura Twilio inválida');
+    return { statusCode: 403, body: 'Forbidden' };
+  }
+
+  const { SUPABASE_URL } = process.env;
+  const SUPABASE_DB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
 
   try {
     // Parsear dados do Twilio (vem como form-urlencoded)
@@ -35,8 +57,8 @@ exports.handler = async (event, context) => {
       `${SUPABASE_URL}/rest/v1/whatsapp_bots?phone_number=eq.${encodeURIComponent(from)}&select=*`,
       {
         headers: {
-          'apikey': SUPABASE_ANON_KEY,
-          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+          'apikey': SUPABASE_DB_KEY,
+          'Authorization': `Bearer ${SUPABASE_DB_KEY}`
         }
       }
     );
@@ -59,8 +81,8 @@ exports.handler = async (event, context) => {
       `${SUPABASE_URL}/rest/v1/staff_users?phone_number=eq.${encodeURIComponent(from)}&select=*`,
       {
         headers: {
-          'apikey': SUPABASE_ANON_KEY,
-          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+          'apikey': SUPABASE_DB_KEY,
+          'Authorization': `Bearer ${SUPABASE_DB_KEY}`
         }
       }
     );

@@ -1,0 +1,39 @@
+name: SmartBots Server Auth CI
+
+on:
+  pull_request:
+    paths:
+      - 'notarizex-ai/netlify/functions/**'
+      - 'notarizex-ai/test/smartbots-server-auth.test.js'
+      - 'notarizex-ai/*.js'
+      - '.github/workflows/smartbots-server-auth-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'notarizex-ai/netlify/functions/**'
+      - 'notarizex-ai/test/smartbots-server-auth.test.js'
+
+jobs:
+  auth:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install function dependencies
+        working-directory: notarizex-ai
+        run: npm install --no-audit --no-fund
+      - name: JavaScript syntax (all functions)
+        run: |
+          for f in notarizex-ai/netlify/functions/*.js notarizex-ai/netlify/functions/lib/*.js; do node --check "$f"; done
+      - name: Server auth tests
+        working-directory: notarizex-ai
+        run: node --test test/smartbots-server-auth.test.js
+      - name: No function relies only on the anon key
+        run: |
+          ! grep -l "process.env.SUPABASE_ANON_KEY" notarizex-ai/netlify/functions/*.js notarizex-ai/netlify/functions/lib/*.js \
+            | xargs -r grep -L "SUPABASE_SERVICE_ROLE_KEY" | grep .
+      - name: Browser files contain no server secrets
+        run: |
+          ! grep -R -E "SUPABASE_SERVICE_ROLE_KEY|APIFY_TOKEN|N8N_WEBHOOK_SECRET" notarizex-ai/*.html notarizex-ai/*.js
