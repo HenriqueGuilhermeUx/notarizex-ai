@@ -5,7 +5,8 @@ exports.handler = async (event) => {
         return { statusCode: 405, body: 'Method Not Allowed' };
     }
 
-    const { OPENAI_API_KEY, SUPABASE_URL, SUPABASE_ANON_KEY } = process.env;
+    const { OPENAI_API_KEY, SUPABASE_URL } = process.env;
+    const SUPABASE_DB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
 
     try {
         const { botId, message, threadId, userIdentifier } = JSON.parse(event.body);
@@ -20,10 +21,10 @@ exports.handler = async (event) => {
         console.log('[Chat] Mensagem recebida para bot:', botId);
 
         // 1. BUSCAR ASSISTENTE ID DO BOT NO SUPABASE
-        const botResponse = await fetch(`${SUPABASE_URL}/rest/v1/website_bots?bot_id=eq.${botId}&select=assistant_id,status,company_name`, {
+        const botResponse = await fetch(`${SUPABASE_URL}/rest/v1/website_bots?bot_id=eq.${encodeURIComponent(botId)}&select=assistant_id,status,company_name`, {
             headers: {
-                'apikey': SUPABASE_ANON_KEY,
-                'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                'apikey': SUPABASE_DB_KEY,
+                'Authorization': `Bearer ${SUPABASE_DB_KEY}`
             }
         });
 
@@ -57,11 +58,11 @@ exports.handler = async (event) => {
 
                 // Buscar últimas 10 conversas do usuário com este bot
                 const historyResponse = await fetch(
-                    `${SUPABASE_URL}/rest/v1/chat_history?bot_id=eq.${botId}&user_identifier=eq.${encodeURIComponent(userIdentifier)}&order=created_at.desc&limit=10`,
+                    `${SUPABASE_URL}/rest/v1/chat_history?bot_id=eq.${encodeURIComponent(botId)}&user_identifier=eq.${encodeURIComponent(userIdentifier)}&order=created_at.desc&limit=10`,
                     {
                         headers: {
-                            'apikey': SUPABASE_ANON_KEY,
-                            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                            'apikey': SUPABASE_DB_KEY,
+                            'Authorization': `Bearer ${SUPABASE_DB_KEY}`
                         }
                     }
                 );
@@ -95,11 +96,11 @@ exports.handler = async (event) => {
             // Buscar thread existente ativa para este usuário
             try {
                 const threadLookup = await fetch(
-                    `${SUPABASE_URL}/rest/v1/chat_history?bot_id=eq.${botId}&user_identifier=eq.${encodeURIComponent(userIdentifier)}&order=created_at.desc&limit=1&select=thread_id`,
+                    `${SUPABASE_URL}/rest/v1/chat_history?bot_id=eq.${encodeURIComponent(botId)}&user_identifier=eq.${encodeURIComponent(userIdentifier)}&order=created_at.desc&limit=1&select=thread_id`,
                     {
                         headers: {
-                            'apikey': SUPABASE_ANON_KEY,
-                            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                            'apikey': SUPABASE_DB_KEY,
+                            'Authorization': `Bearer ${SUPABASE_DB_KEY}`
                         }
                     }
                 );
@@ -109,11 +110,11 @@ exports.handler = async (event) => {
                     if (threadData.length > 0 && threadData[0].thread_id) {
                         // Verificar se a thread ainda é recente (menos de 24h)
                         const lastConv = await fetch(
-                            `${SUPABASE_URL}/rest/v1/chat_history?bot_id=eq.${botId}&user_identifier=eq.${encodeURIComponent(userIdentifier)}&order=created_at.desc&limit=1`,
+                            `${SUPABASE_URL}/rest/v1/chat_history?bot_id=eq.${encodeURIComponent(botId)}&user_identifier=eq.${encodeURIComponent(userIdentifier)}&order=created_at.desc&limit=1`,
                             {
                                 headers: {
-                                    'apikey': SUPABASE_ANON_KEY,
-                                    'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                                    'apikey': SUPABASE_DB_KEY,
+                                    'Authorization': `Bearer ${SUPABASE_DB_KEY}`
                                 }
                             }
                         );
@@ -255,8 +256,8 @@ exports.handler = async (event) => {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'apikey': SUPABASE_ANON_KEY,
-                'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                'apikey': SUPABASE_DB_KEY,
+                'Authorization': `Bearer ${SUPABASE_DB_KEY}`
             },
             body: JSON.stringify({
                 bot_id: botId,

@@ -6,7 +6,9 @@ exports.handler = async (event) => {
         return { statusCode: 405, body: 'Method Not Allowed' };
     }
 
-    const { OPENAI_API_KEY, SUPABASE_URL, SUPABASE_ANON_KEY, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN } = process.env;
+    const { OPENAI_API_KEY, SUPABASE_URL, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN } = process.env;
+    // Chave de servidor (service role); a anon fica só como fallback durante a migração.
+    const SUPABASE_DB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
 
     try {
         // Parse do body (Twilio envia como application/x-www-form-urlencoded)
@@ -23,10 +25,10 @@ exports.handler = async (event) => {
         const phoneNumber = from.replace('whatsapp:', '');
 
         // 1. BUSCAR BOT ASSOCIADO A ESTE NÚMERO NO SUPABASE
-        const botResponse = await fetch(`${SUPABASE_URL}/rest/v1/whatsapp_bots?phone_number=eq.${phoneNumber}&select=bot_id,assistant_id,status`, {
+        const botResponse = await fetch(`${SUPABASE_URL}/rest/v1/whatsapp_bots?phone_number=eq.${encodeURIComponent(phoneNumber)}&select=bot_id,assistant_id,status`, {
             headers: {
-                'apikey': SUPABASE_ANON_KEY,
-                'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                'apikey': SUPABASE_DB_KEY,
+                'Authorization': `Bearer ${SUPABASE_DB_KEY}`
             }
         });
 
@@ -64,10 +66,10 @@ exports.handler = async (event) => {
         const assistantId = bot.assistant_id;
 
         // 2. BUSCAR OU CRIAR THREAD PARA ESTE USUÁRIO
-        const threadResponse = await fetch(`${SUPABASE_URL}/rest/v1/whatsapp_threads?bot_id=eq.${bot.bot_id}&phone_number=eq.${phoneNumber}&select=thread_id`, {
+        const threadResponse = await fetch(`${SUPABASE_URL}/rest/v1/whatsapp_threads?bot_id=eq.${encodeURIComponent(bot.bot_id)}&phone_number=eq.${encodeURIComponent(phoneNumber)}&select=thread_id`, {
             headers: {
-                'apikey': SUPABASE_ANON_KEY,
-                'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                'apikey': SUPABASE_DB_KEY,
+                'Authorization': `Bearer ${SUPABASE_DB_KEY}`
             }
         });
 
@@ -93,8 +95,8 @@ exports.handler = async (event) => {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'apikey': SUPABASE_ANON_KEY,
-                    'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                    'apikey': SUPABASE_DB_KEY,
+                    'Authorization': `Bearer ${SUPABASE_DB_KEY}`
                 },
                 body: JSON.stringify({
                     bot_id: bot.bot_id,
@@ -188,8 +190,8 @@ exports.handler = async (event) => {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'apikey': SUPABASE_ANON_KEY,
-                'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+                'apikey': SUPABASE_DB_KEY,
+                'Authorization': `Bearer ${SUPABASE_DB_KEY}`
             },
             body: JSON.stringify({
                 bot_id: bot.bot_id,
