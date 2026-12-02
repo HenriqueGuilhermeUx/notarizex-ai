@@ -32,9 +32,11 @@ create index if not exists idx_smartbot_prospects_status on public.smartbot_pros
 create index if not exists idx_smartbot_prospects_segment_city on public.smartbot_prospects(segment, city);
 create index if not exists idx_smartbot_instagram_audits_instagram on public.smartbot_instagram_audits(instagram);
 
-alter table public.smartbot_prospects disable row level security;
-alter table public.smartbot_instagram_audits disable row level security;
+-- Acesso somente pelo servidor (service role). Nunca liberar para anon.
+alter table public.smartbot_prospects enable row level security;
+alter table public.smartbot_instagram_audits enable row level security;
 
-grant all on table public.smartbot_prospects to anon;
-grant all on table public.smartbot_instagram_audits to anon;
-grant usage, select on all sequences in schema public to anon;
+revoke all on table public.smartbot_prospects from anon, authenticated;
+revoke all on table public.smartbot_instagram_audits from anon, authenticated;
+grant all on table public.smartbot_prospects to service_role;
+grant all on table public.smartbot_instagram_audits to service_role;
