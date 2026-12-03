@@ -34,6 +34,9 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # O pacote legado 'tools' saiu do repositório do Android SDK e quebrava a instalação.
+          packages: 'platform-tools'
 
       - name: Install dependencies
         env:
