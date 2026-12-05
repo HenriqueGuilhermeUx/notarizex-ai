@@ -27,6 +27,7 @@ function applyConfig(c){
   el('awayMessage').value=c.awayMessage||'';
   el('humanMessage').value=c.humanMessage||'';
   el('autoReply').checked=c.autoReply===true;
+  if(el('voiceReplies'))el('voiceReplies').checked=c.voiceReplies===true;
   el('autoReply').disabled=!c.connected;
   el('autoReplyHelp').textContent=c.connected?'Número validado. Você pode ligar ou desligar a resposta automática.':'Auto-reply bloqueado até a Kapso confirmar o número.';
   var badge=el('statusBadge');
@@ -105,7 +106,8 @@ async function saveConfig(){
       action:'save',botId:s.botId,clientToken:s.clientToken,
       businessName:el('businessName').value,mode:el('mode').value,
       greeting:el('greeting').value,awayMessage:el('awayMessage').value,humanMessage:el('humanMessage').value,
-      autoReply:el('autoReply').checked
+      autoReply:el('autoReply').checked,
+      voiceReplies:el('voiceReplies')?el('voiceReplies').checked:false
     });
     applyConfig(d.config);setResult(d.message||'Configuração salva.',true);
   }catch(e){setResult(e.message,false)}finally{b.disabled=false;b.textContent='Salvar preferências'}

@@ -2,6 +2,7 @@ const crypto=require('crypto');
 const fetch=require('node-fetch');
 const {WhatsAppClient}=require('@kapso/whatsapp-cloud-api');
 const nexaReactive=require('./lib/nexa-reactive-onboarding');
+const voice=require('./lib/whatsapp-voice');
 
 const headers={'Content-Type':'application/json','Access-Control-Allow-Origin':'*'};
 function reply(c,b){return{statusCode:c,headers,body:JSON.stringify(b)}}
@@ -18,12 +19,13 @@ async function createAudit(data){try{const r=await db('smartbot_kapso_webhook_ev
 async function updateAudit(id,status,error){if(!id)return;try{await db('smartbot_kapso_webhook_events?id=eq.'+encodeURIComponent(id),{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify({status,error:error||null,processed_at:new Date().toISOString()})})}catch(e){}}
 async function recordUsage(botId,eventType,direction,metadata={}){try{const r=await db('smartbot_usage_events',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({bot_id:botId,event_type:eventType,channel:'whatsapp',quantity:1,unit:'message',metadata:{provider:'kapso',direction,...metadata}})});if(!r.ok)console.error('smartbot usage save failed',r.status)}catch(e){console.error('smartbot usage save error',e.message)}}
 async function botForPhone(phoneNumberId){if(!phoneNumberId)return null;const r=await db('smartbot_whatsapp_config?provider_phone_number_id=eq.'+encodeURIComponent(phoneNumberId)+'&provider=eq.kapso&select=*&limit=1');const a=r.ok?await r.json():[];return a[0]||null}
-function textFromMessage(m){return clean((m&&m.text&&m.text.body)||(m&&m.kapso&&m.kapso.content)||(m&&m.body)||'')}
+function textFromMessage(m){if(voice.inboundAudio(m))return '';return clean((m&&m.text&&m.text.body)||(m&&m.kapso&&m.kapso.content)||(m&&m.body)||'')}
 function v2Inbound(raw){if(!raw||!raw.message||!raw.phone_number_id)return null;const m=raw.message;const direction=clean(m&&m.kapso&&m.kapso.direction);if(direction&&direction!=='inbound')return null;const conv=raw.conversation||{};return{phoneNumberId:clean(raw.phone_number_id||conv.phone_number_id),phone:digits(conv.phone_number||m.from||m.wa_id),name:clean(conv.contact_name||conv.username),text:textFromMessage(m),message:m}}
 async function upsertInbox(botId,phone,name,text,intent,status='new'){const r=await db('smartbot_whatsapp_inbox?bot_id=eq.'+encodeURIComponent(botId)+'&contact_phone=eq.'+encodeURIComponent(phone)+'&limit=1');const rows=r.ok?await r.json():[];const patch={bot_id:botId,contact_phone:phone,contact_name:name||rows[0]?.contact_name||null,last_message:text,intent,status,source:'whatsapp_kapso',updated_at:new Date().toISOString()};let w;if(rows[0])w=await db('smartbot_whatsapp_inbox?id=eq.'+rows[0].id,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify(patch)});else w=await db('smartbot_whatsapp_inbox',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(patch)});if(!w.ok)throw new Error(await w.text());return (await w.json())[0]}
 async function saveInbound(botId,inbox,phone,name,text,msg,raw){const r=await db('smartbot_whatsapp_messages',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({bot_id:botId,inbox_id:inbox&&inbox.id,direction:'inbound',contact_phone:phone,contact_name:name,message:text,provider:'kapso',provider_message_id:clean(msg&&msg.id)||null,payload:raw,delivery_status:'received',status_updated_at:new Date().toISOString()})});if(!r.ok)throw new Error(await r.text())}
 async function callBrain(botId,phone,name,text){try{const r=await fetch((env('URL')||'https://smartbots.club')+'/.netlify/functions/smartbot-conversation-router',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({botId,visitorId:'wa_'+phone,channel:'whatsapp',contactPhone:phone,contactName:name||null,message:text})});const j=await r.json().catch(()=>({success:false}));if(!r.ok)return{success:false,error:j.error||('brain http '+r.status)};return j}catch(e){return{success:false,error:e.message}}}
-async function sendReply(phoneNumberId,to,body){const apiKey=env('KAPSO_API_KEY');if(!apiKey||!phoneNumberId||!body)return null;const client=new WhatsAppClient({baseUrl:'https://api.kapso.ai/meta/whatsapp',kapsoApiKey:apiKey});return client.messages.sendText({phoneNumberId,to,body})}
+function kapsoClient(){const apiKey=env('KAPSO_API_KEY');return apiKey?new WhatsAppClient({baseUrl:'https://api.kapso.ai/meta/whatsapp',kapsoApiKey:apiKey}):null}
+async function sendReply(phoneNumberId,to,body){const client=kapsoClient();if(!client||!phoneNumberId||!body)return null;return client.messages.sendText({phoneNumberId,to,body})}
 async function getNexaInbox(botId,phone) {
   const r=await db('smartbot_whatsapp_inbox?bot_id=eq.'+encodeURIComponent(botId)+
     '&contact_phone=eq.'+encodeURIComponent(phone)+'&select=id,status&limit=1');
@@ -71,11 +73,33 @@ async function lastNexaOutbound(botId,phone) {
 }
 
 async function handleInbound(item,raw) {
-  if(!item||!item.phoneNumberId||!item.phone||!item.text)
+  if(!item||!item.phoneNumberId||!item.phone)
+    return {handled:false,reason:'missing inbound fields'};
+  const audioIn=voice.inboundAudio(item.message);
+  if(!item.text&&!audioIn)
     return {handled:false,reason:'missing inbound fields'};
   const cfg=await botForPhone(item.phoneNumberId);
   if(!cfg||!cfg.bot_id)
     return {handled:false,reason:'numero Kapso nao associado a bot SmartBots'};
+
+  // Áudio: entende pela transcrição (Kapso ou OpenAI) e segue o fluxo normal de texto.
+  let fromAudio=false;
+  if(audioIn) {
+    const heard=await voice.resolveInboundText(item.message,'',{
+      client:kapsoClient(),phoneNumberId:item.phoneNumberId,
+      apiKey:env('KAPSO_API_KEY'),openAiApiKey:env('OPENAI_API_KEY')
+    });
+    fromAudio=true;
+    await recordUsage(cfg.bot_id,'whatsapp_audio_received','inbound',
+      {providerMessageId:clean(item.message&&item.message.id)||null,transcript:heard.source});
+    if(!heard.text) {
+      const inbox=await upsertInbox(cfg.bot_id,item.phone,item.name,'[áudio não compreendido]','duvida','new');
+      await saveInbound(cfg.bot_id,inbox,item.phone,item.name,'[áudio não compreendido]',item.message,{removed_audio_payload:true});
+      if(cfg.auto_reply===true) await sendReply(item.phoneNumberId,item.phone,voice.AUDIO_NOT_UNDERSTOOD).catch(()=>null);
+      return {handled:true,inboxId:inbox.id,reason:'audio_not_understood',audioSource:heard.source};
+    }
+    item={...item,text:heard.text};
+  }
 
   const isNexa=nexaReactive.isNexa(cfg.bot_id);
   let plan=null;
@@ -110,7 +134,7 @@ async function handleInbound(item,raw) {
   // Redact identifiers BEFORE either the inbox preview or message history
   // is written. The generic AI is bypassed for these sensitive messages.
   const safeInbound=(isNexa&&plan?.reason==='unsafe_identifier')
-    ?'[identificador pessoal omitido]' : item.text;
+    ?'[identificador pessoal omitido]' : (fromAudio?'[áudio] ':'')+item.text;
   const safeRaw=(isNexa&&plan?.reason==='unsafe_identifier')
     ?{removed_sensitive_payload:true,providerMessageId:clean(item.message&&item.message.id)}
     :raw;
@@ -146,13 +170,25 @@ async function handleInbound(item,raw) {
     } else if(isNexa) {
       await recordUsage(cfg.bot_id,'nexa_support_reply_unconfirmed','outbound',{reason:plan?.reason||'general_ai'});
     }
+    // Cliente falou por áudio: responde também em áudio (o texto acima continua valendo).
+    const sensitive=isNexa&&['unsafe_identifier','whatsapp_opt_out'].includes(plan?.reason);
+    if(providerMessageId&&!sensitive&&voice.shouldReplyWithVoice({cfg,fromAudio,reply:brain.reply})) {
+      try {
+        const voiceSent=await voice.sendVoiceNote({client:kapsoClient(),phoneNumberId:item.phoneNumberId,to:item.phone,text:brain.reply});
+        const voiceId=clean(voiceSent&&voiceSent.messages&&voiceSent.messages[0]&&voiceSent.messages[0].id)||null;
+        if(voiceId) await recordUsage(cfg.bot_id,'whatsapp_voice_reply_sent','outbound',{providerMessageId:voiceId,intent});
+      } catch(e) {
+        await recordUsage(cfg.bot_id,'whatsapp_voice_reply_failed','outbound',{error:String(e.message||e).slice(0,120)});
+      }
+    }
   }
   return {
     handled:true,inboxId:inbox.id,intent,leadId:brain.leadId||null,
     pipelineStatus:brain.pipelineStatus||null,
     handoffRequested:!!brain.handoffRequested,
     brainSuccess:!!brain.success,brainError:brain.error||null,
-    nexReactiveReason:plan?.reason||null
+    nexReactiveReason:plan?.reason||null,
+    fromAudio
   };
 }
 async function handleStatus(eventName,payload){const msg=payload&&payload.message||{};const providerMessageId=clean(msg.id);if(!providerMessageId)return{handled:false,reason:'status without message id'};const cfg=await botForPhone(clean(payload&&payload.phone_number_id));if(!cfg)return{handled:false,reason:'numero Kapso nao associado a bot SmartBots'};const status=clean(msg&&msg.kapso&&msg.kapso.status)||eventName.replace('whatsapp.message.','');const r=await db('smartbot_whatsapp_messages?provider=eq.kapso&provider_message_id=eq.'+encodeURIComponent(providerMessageId),{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({delivery_status:status,status_updated_at:new Date().toISOString(),status_payload:payload})});const rows=r.ok?await r.json():[];return{handled:true,botId:cfg.bot_id,status,matched:rows.length>0,providerMessageId}}
