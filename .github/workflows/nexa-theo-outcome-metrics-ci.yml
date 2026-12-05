@@ -21,6 +21,8 @@ jobs:
         with:
           node-version: '22'
       - name: Guard only webhook instrumentation and tests changed
+        # Guarda do PR original de métricas; outros PRs que tocam o webhook rodam só os testes abaixo.
+        if: github.head_ref == 'feat/nexa-theo-outcome-metrics-20261118' || github.ref_name == 'feat/nexa-theo-outcome-metrics-20261118'
         run: |
           node - <<'NODE'
           const cp=require('node:child_process'),assert=require('node:assert/strict');
