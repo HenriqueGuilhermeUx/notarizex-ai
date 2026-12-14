@@ -7,7 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const lib = require('../lib/seu-direito-whatsapp');
+const lib = require('../seu-direito-whatsapp');
 
 const ENV = {
   SEU_DIREITO_FUNCTION_URL: 'https://test.functions.supabase.co/seu-direito',

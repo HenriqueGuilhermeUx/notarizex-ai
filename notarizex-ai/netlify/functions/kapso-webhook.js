@@ -82,6 +82,20 @@ async function getInbox(botId,phone) {
   return (await r.json())[0]||null;
 }
 
+// Dedupe do Seu Direito (mesmo desenho da Nexa em nexMsgProcessed): a
+// mensagem inbound já gravada em smartbot_whatsapp_messages com o
+// provider_message_id é o registro de "já processada" (saveInbound grava
+// esse id). Reentrega do webhook com o mesmo id não processa de novo —
+// sem isso, cada reentrega consumiria outra pergunta do limite diário.
+async function seuDireitoMsgProcessed(botId,providerMessageId) {
+  if(!providerMessageId)return null;
+  const r=await db('smartbot_whatsapp_messages?bot_id=eq.'+encodeURIComponent(botId)+
+    '&provider=eq.kapso&direction=eq.inbound&provider_message_id=eq.'+
+    encodeURIComponent(providerMessageId)+'&select=id&limit=1');
+  if(!r.ok)throw new Error('Seu Direito webhook dedupe indisponivel');
+  return Boolean((await r.json())[0]);
+}
+
 async function lastOutbound(botId,phone) {
   const r=await db('smartbot_whatsapp_messages?bot_id=eq.'+encodeURIComponent(botId)+
     '&contact_phone=eq.'+encodeURIComponent(phone)+
@@ -99,6 +113,18 @@ async function handleInbound(item,raw) {
   const cfg=await botForPhone(item.phoneNumberId);
   if(!cfg||!cfg.bot_id)
     return {handled:false,reason:'numero Kapso nao associado a bot SmartBots'};
+
+  // Seu Direito: dedupe por provider_message_id ANTES de qualquer efeito
+  // (transcrição de áudio, chamada à function que consome o limite diário,
+  // gravação e resposta). Sem id não dá para deduplicar: falha fechada,
+  // mesmo padrão da Nexa. Reentrega do mesmo id é ignorada.
+  const isSeuDireito=seuDireito.isSeuDireito(cfg.bot_id);
+  if(isSeuDireito) {
+    const providerId=clean(item.message&&item.message.id);
+    if(!providerId)return {handled:false,reason:'seu_direito_provider_message_id_missing'};
+    if(await seuDireitoMsgProcessed(cfg.bot_id,providerId))
+      return {handled:true,reason:'duplicate_ignored',inboundDuplicate:true};
+  }
 
   // Áudio: entende pela transcrição (Kapso ou OpenAI) e segue o fluxo normal de texto.
   let fromAudio=false;
@@ -120,7 +146,6 @@ async function handleInbound(item,raw) {
   }
 
   const isNexa=nexaReactive.isNexa(cfg.bot_id);
-  const isSeuDireito=seuDireito.isSeuDireito(cfg.bot_id);
   let plan=null;
   let originalInbox=null;
   let seuDireitoInbox=null;
