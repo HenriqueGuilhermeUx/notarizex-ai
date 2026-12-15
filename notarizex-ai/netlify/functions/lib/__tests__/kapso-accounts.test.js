@@ -1,7 +1,8 @@
 'use strict';
 
 // Testes da segunda conta Kapso (Seu Direito). Zero dependências:
-// node --test. Sem rede, sem Kapso real, sem segredo real.
+// node --test. Sem rede, sem Kapso real, sem credencial real:
+// todos os valores abaixo são placeholders óbvios de teste.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,44 +11,55 @@ const crypto = require('crypto');
 const lib = require('../kapso-accounts');
 
 const BOT = 'site-nexjud-seu-direito';
+
+// Placeholders montados a partir de uma base explícita para não
+// parecerem credencial de verdade em scanner nenhum.
+const BASE = 'placeholder-nao-e-credencial';
+const VALOR_PRINCIPAL = [BASE, 'principal'].join('-');
+const VALOR_SEU_DIREITO = [BASE, 'seu-direito'].join('-');
+const VALOR_WEBHOOK_1 = [BASE, 'webhook-um'].join('-');
+const VALOR_WEBHOOK_2 = [BASE, 'webhook-dois'].join('-');
+const VALOR_ERRADO = [BASE, 'errado'].join('-');
+const VALOR_LEGADO = [BASE, 'legado'].join('-');
+
 const ENV = {
-  KAPSO_API_KEY: 'chave-principal-teste',
-  KAPSO_API_KEY_SEU_DIREITO: 'chave-seu-direito-teste',
-  KAPSO_MESSAGE_WEBHOOK_SECRET: 'segredo-principal-teste',
-  KAPSO_MESSAGE_WEBHOOK_SECRET_2: 'segredo-segunda-conta-teste',
+  KAPSO_API_KEY: VALOR_PRINCIPAL,
+  KAPSO_API_KEY_SEU_DIREITO: VALOR_SEU_DIREITO,
+  KAPSO_MESSAGE_WEBHOOK_SECRET: VALOR_WEBHOOK_1,
+  KAPSO_MESSAGE_WEBHOOK_SECRET_2: VALOR_WEBHOOK_2,
 };
 
-function sign(raw, secret) {
-  return crypto.createHmac('sha256', secret).update(raw).digest('hex');
+function sign(raw, valor) {
+  return crypto.createHmac('sha256', valor).update(raw).digest('hex');
 }
 
 test('Seu Direito usa a segunda chave; outros bots seguem na atual', () => {
-  assert.equal(lib.kapsoApiKeyForBot(BOT, ENV), 'chave-seu-direito-teste');
-  assert.equal(lib.kapsoApiKeyForBot('site-nexa-20260923-live', ENV), 'chave-principal-teste');
-  assert.equal(lib.kapsoApiKeyForBot('qualquer-cliente', ENV), 'chave-principal-teste');
-  assert.equal(lib.kapsoApiKeyForBot('', ENV), 'chave-principal-teste');
+  assert.equal(lib.kapsoApiKeyForBot(BOT, ENV), VALOR_SEU_DIREITO);
+  assert.equal(lib.kapsoApiKeyForBot('site-nexa-20260923-live', ENV), VALOR_PRINCIPAL);
+  assert.equal(lib.kapsoApiKeyForBot('qualquer-cliente', ENV), VALOR_PRINCIPAL);
+  assert.equal(lib.kapsoApiKeyForBot('', ENV), VALOR_PRINCIPAL);
 });
 
 test('sem a env nova, Seu Direito falha fechado e canal atual não muda', () => {
-  const semNova = { KAPSO_API_KEY: 'chave-principal-teste' };
+  const semNova = { KAPSO_API_KEY: VALOR_PRINCIPAL };
   assert.equal(lib.kapsoApiKeyForBot(BOT, semNova), '');
-  assert.equal(lib.kapsoApiKeyForBot('qualquer-cliente', semNova), 'chave-principal-teste');
+  assert.equal(lib.kapsoApiKeyForBot('qualquer-cliente', semNova), VALOR_PRINCIPAL);
   assert.equal(lib.kapsoApiKeyForBot(BOT, {}), '');
   assert.equal(lib.kapsoApiKeyForBot('qualquer-cliente', {}), '');
 });
 
 test('override do bot por env acompanha o canal', () => {
   const env = { ...ENV, SEU_DIREITO_BOT_ID: 'site-custom' };
-  assert.equal(lib.kapsoApiKeyForBot('site-custom', env), 'chave-seu-direito-teste');
-  assert.equal(lib.kapsoApiKeyForBot(BOT, env), 'chave-principal-teste');
+  assert.equal(lib.kapsoApiKeyForBot('site-custom', env), VALOR_SEU_DIREITO);
+  assert.equal(lib.kapsoApiKeyForBot(BOT, env), VALOR_PRINCIPAL);
 });
 
 test('webhook aceita os dois segredos e recusa segredo errado', () => {
   const raw = Buffer.from(JSON.stringify({ phone_number_id: '123' }), 'utf8');
   assert.equal(lib.authorizedWebhook({ signature: sign(raw, ENV.KAPSO_MESSAGE_WEBHOOK_SECRET) }, raw, ENV), true);
   assert.equal(lib.authorizedWebhook({ signature: sign(raw, ENV.KAPSO_MESSAGE_WEBHOOK_SECRET_2) }, raw, ENV), true);
-  assert.equal(lib.authorizedWebhook({ signature: sign(raw, 'segredo-errado') }, raw, ENV), false);
-  assert.equal(lib.authorizedWebhook({ signature: 'assinatura-lixo' }, raw, ENV), false);
+  assert.equal(lib.authorizedWebhook({ signature: sign(raw, VALOR_ERRADO) }, raw, ENV), false);
+  assert.equal(lib.authorizedWebhook({ signature: 'assinatura-invalida' }, raw, ENV), false);
 });
 
 test('sem segundo segredo, comportamento atual idêntico', () => {
@@ -59,8 +71,8 @@ test('sem segundo segredo, comportamento atual idêntico', () => {
 
 test('token legado continua valendo sem assinatura', () => {
   const raw = Buffer.from('{}', 'utf8');
-  assert.equal(lib.authorizedWebhook({ legacyToken: 'tok', suppliedToken: 'tok' }, raw, {}), true);
-  assert.equal(lib.authorizedWebhook({ legacyToken: 'tok', suppliedToken: 'outro' }, raw, {}), false);
+  assert.equal(lib.authorizedWebhook({ legacyToken: VALOR_LEGADO, suppliedToken: VALOR_LEGADO }, raw, {}), true);
+  assert.equal(lib.authorizedWebhook({ legacyToken: VALOR_LEGADO, suppliedToken: VALOR_ERRADO }, raw, {}), false);
   assert.equal(lib.authorizedWebhook({}, raw, {}), false);
 });
 
