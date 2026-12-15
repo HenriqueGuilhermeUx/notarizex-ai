@@ -3,6 +3,7 @@ const fetch=require('node-fetch');
 const {WhatsAppClient}=require('@kapso/whatsapp-cloud-api');
 const nexaReactive=require('./lib/nexa-reactive-onboarding');
 const voice=require('./lib/whatsapp-voice');
+const seuDireito=require('./lib/seu-direito-whatsapp');
 
 const headers={'Content-Type':'application/json','Access-Control-Allow-Origin':'*'};
 function reply(c,b){return{statusCode:c,headers,body:JSON.stringify(b)}}
@@ -72,6 +73,37 @@ async function lastNexaOutbound(botId,phone) {
   return (await r.json())[0]?.message||'';
 }
 
+// Helpers genéricos (os da Nexa não foram tocados): inbox e última mensagem
+// enviada de qualquer bot, usados pelo Seu Direito.
+async function getInbox(botId,phone) {
+  const r=await db('smartbot_whatsapp_inbox?bot_id=eq.'+encodeURIComponent(botId)+
+    '&contact_phone=eq.'+encodeURIComponent(phone)+'&select=id,status&limit=1');
+  if(!r.ok)throw new Error('Seu Direito inbox indisponivel');
+  return (await r.json())[0]||null;
+}
+
+// Dedupe do Seu Direito (mesmo desenho da Nexa em nexMsgProcessed): a
+// mensagem inbound já gravada em smartbot_whatsapp_messages com o
+// provider_message_id é o registro de "já processada" (saveInbound grava
+// esse id). Reentrega do webhook com o mesmo id não processa de novo —
+// sem isso, cada reentrega consumiria outra pergunta do limite diário.
+async function seuDireitoMsgProcessed(botId,providerMessageId) {
+  if(!providerMessageId)return null;
+  const r=await db('smartbot_whatsapp_messages?bot_id=eq.'+encodeURIComponent(botId)+
+    '&provider=eq.kapso&direction=eq.inbound&provider_message_id=eq.'+
+    encodeURIComponent(providerMessageId)+'&select=id&limit=1');
+  if(!r.ok)throw new Error('Seu Direito webhook dedupe indisponivel');
+  return Boolean((await r.json())[0]);
+}
+
+async function lastOutbound(botId,phone) {
+  const r=await db('smartbot_whatsapp_messages?bot_id=eq.'+encodeURIComponent(botId)+
+    '&contact_phone=eq.'+encodeURIComponent(phone)+
+    '&direction=eq.outbound&select=message&order=created_at.desc&limit=1');
+  if(!r.ok)throw new Error('Seu Direito menu history indisponivel');
+  return (await r.json())[0]?.message||'';
+}
+
 async function handleInbound(item,raw) {
   if(!item||!item.phoneNumberId||!item.phone)
     return {handled:false,reason:'missing inbound fields'};
@@ -81,6 +113,18 @@ async function handleInbound(item,raw) {
   const cfg=await botForPhone(item.phoneNumberId);
   if(!cfg||!cfg.bot_id)
     return {handled:false,reason:'numero Kapso nao associado a bot SmartBots'};
+
+  // Seu Direito: dedupe por provider_message_id ANTES de qualquer efeito
+  // (transcrição de áudio, chamada à function que consome o limite diário,
+  // gravação e resposta). Sem id não dá para deduplicar: falha fechada,
+  // mesmo padrão da Nexa. Reentrega do mesmo id é ignorada.
+  const isSeuDireito=seuDireito.isSeuDireito(cfg.bot_id);
+  if(isSeuDireito) {
+    const providerId=clean(item.message&&item.message.id);
+    if(!providerId)return {handled:false,reason:'seu_direito_provider_message_id_missing'};
+    if(await seuDireitoMsgProcessed(cfg.bot_id,providerId))
+      return {handled:true,reason:'duplicate_ignored',inboundDuplicate:true};
+  }
 
   // Áudio: entende pela transcrição (Kapso ou OpenAI) e segue o fluxo normal de texto.
   let fromAudio=false;
@@ -104,6 +148,7 @@ async function handleInbound(item,raw) {
   const isNexa=nexaReactive.isNexa(cfg.bot_id);
   let plan=null;
   let originalInbox=null;
+  let seuDireitoInbox=null;
   if(isNexa) {
     const providerId=clean(item.message&&item.message.id);
     if(!providerId)return {handled:false,reason:'nexa_provider_message_id_missing'};
@@ -124,18 +169,40 @@ async function handleInbound(item,raw) {
       await recordNexaOptOut(cfg.bot_id,item.phone,providerId);
     }
   }
+
+  // Seu Direito by NexJud: intercepta após o bloco Nexa, antes do cérebro
+  // comercial (mesmo padrão da Nexa). O bot do NexJud nunca recebe
+  // resposta comercial genérica.
+  if(isSeuDireito) {
+    seuDireitoInbox=await getInbox(cfg.bot_id,item.phone);
+    const latest=await lastOutbound(cfg.bot_id,item.phone);
+    plan=await seuDireito.resolveSeuDireitoTurn({
+      botId:cfg.bot_id,message:item.text,phone:item.phone,name:item.name,
+      latestOutbound:latest,
+      humanPending:seuDireitoInbox?.status==='human_needed'
+    });
+  }
+
+  // O bot Seu Direito nunca cai no cérebro comercial: sem plano, falha
+  // fechada com a mensagem de indisponibilidade (não inventa resposta).
   const brain=plan
     ? {success:true,reply:plan.reply,intent:plan.intent,
        handoffRequested:Boolean(plan.handoffRequested),pipelineStatus:null}
-    : await callBrain(cfg.bot_id,item.phone,item.name,item.text);
+    : isSeuDireito
+      ? {success:true,reply:seuDireito.UNAVAILABLE,intent:'duvida',
+         handoffRequested:false,pipelineStatus:null}
+      : await callBrain(cfg.bot_id,item.phone,item.name,item.text);
   const intent=clean(brain.intent)||'duvida';
   const inboxStatus=brain.handoffRequested?'human_needed'
     :(brain.pipelineStatus==='pronto_para_contato'?'commercial_ready':'new');
   // Redact identifiers BEFORE either the inbox preview or message history
   // is written. The generic AI is bypassed for these sensitive messages.
   const safeInbound=(isNexa&&plan?.reason==='unsafe_identifier')
-    ?'[identificador pessoal omitido]' : (fromAudio?'[áudio] ':'')+item.text;
-  const safeRaw=(isNexa&&plan?.reason==='unsafe_identifier')
+    ?'[identificador pessoal omitido]'
+    :(isSeuDireito&&plan?.redactInbound)
+      ?(plan.redactText||'[conteúdo omitido]')
+      :(fromAudio?'[áudio] ':'')+item.text;
+  const safeRaw=((isNexa&&plan?.reason==='unsafe_identifier')||(isSeuDireito&&plan?.redactInbound))
     ?{removed_sensitive_payload:true,providerMessageId:clean(item.message&&item.message.id)}
     :raw;
   const inbox=await upsertInbox(cfg.bot_id,item.phone,item.name,safeInbound,intent,inboxStatus);
@@ -144,6 +211,13 @@ async function handleInbound(item,raw) {
     {providerMessageId:clean(item.message&&item.message.id)||null,intent});
   // Privacy-safe operational funnel. A webhook HTTP 200 is not evidence
   // of a delivered answer, a resolved case, or a completed human handoff.
+  // Observabilidade do piloto Seu Direito (meta: 100 perguntas).
+  if (isSeuDireito) await recordUsage(cfg.bot_id,'seu_direito_routed','inbound',{
+    reason:plan?.reason||'general_ai',
+    humanHandoffRequested:Boolean(brain.handoffRequested),
+    aiResponseAvailable:Boolean(brain.success&&brain.reply),
+    humanPendingBefore:Boolean(seuDireitoInbox?.status==='human_needed'),
+  });
   if (isNexa) await recordUsage(cfg.bot_id,'nexa_support_routed','inbound',{
     reason:plan?.reason||'general_ai',
     humanHandoffRequested:Boolean(brain.handoffRequested),
@@ -172,7 +246,10 @@ async function handleInbound(item,raw) {
     }
     // Cliente falou por áudio: responde também em áudio (o texto acima continua valendo).
     const sensitive=isNexa&&['unsafe_identifier','whatsapp_opt_out'].includes(plan?.reason);
-    if(providerMessageId&&!sensitive&&voice.shouldReplyWithVoice({cfg,fromAudio,reply:brain.reply})) {
+    // Resposta em voz desligada para o Seu Direito: as respostas são
+    // longas e têm links que precisam ficar legíveis; o texto continua
+    // sendo enviado sempre.
+    if(providerMessageId&&!sensitive&&!isSeuDireito&&voice.shouldReplyWithVoice({cfg,fromAudio,reply:brain.reply})) {
       try {
         const voiceSent=await voice.sendVoiceNote({client:kapsoClient(),phoneNumberId:item.phoneNumberId,to:item.phone,text:brain.reply});
         const voiceId=clean(voiceSent&&voiceSent.messages&&voiceSent.messages[0]&&voiceSent.messages[0].id)||null;
@@ -188,6 +265,7 @@ async function handleInbound(item,raw) {
     handoffRequested:!!brain.handoffRequested,
     brainSuccess:!!brain.success,brainError:brain.error||null,
     nexReactiveReason:plan?.reason||null,
+    seuDireitoReason:isSeuDireito?(plan?.reason||null):null,
     fromAudio
   };
 }
