@@ -1,5 +1,6 @@
 const fetch=require('node-fetch');
 const {sendOpsAlert}=require('./ops-alerts');
+const kapsoAccounts=require('./kapso-accounts');
 
 function env(name){return String(process.env[name]||'').trim()}
 function clean(v,max=0){const s=String(v||'').trim();return max?s.slice(0,max):s}
@@ -13,6 +14,11 @@ async function rows(r,label){
   const raw=await r.text();return raw?JSON.parse(raw):[];
 }
 async function reserveProviderCapacity(provider,bot){
+  // Seu Direito vive numa segunda conta Kapso: não reserva vaga nem
+  // entra na fila da conta principal.
+  if(provider==='kapso'&&!kapsoAccounts.countsTowardMainCapacity(bot.bot_id)){
+    return{available:true,reason:'second_kapso_account',used:null,limit:null};
+  }
   const r=await db('rpc/smartbot_reserve_provider_capacity',{
     method:'POST',
     headers:{Prefer:'return=representation'},
@@ -81,8 +87,12 @@ async function capacitySnapshot(provider='kapso'){
   const cfg=settings[0]||null;
   const live=await rows(await db('smartbot_whatsapp_config?provider=eq.'+encodeURIComponent(provider)+'&status=in.(connected,connecting)&select=bot_id,status'),'Uso do provider');
   const waiting=await rows(await db('smartbot_provider_capacity_queue?provider=eq.'+encodeURIComponent(provider)+'&status=eq.waiting&select=bot_id,company_name,owner_email,requested_at&order=requested_at.asc'),'Fila do provider');
-  const connected=new Set(live.filter(x=>x.status==='connected').map(x=>x.bot_id)).size;
-  const connecting=new Set(live.filter(x=>x.status==='connecting').map(x=>x.bot_id)).size;
+  // Número da segunda conta (Seu Direito) não consome a capacidade
+  // registrada da conta principal; reportado à parte.
+  const mainLive=provider==='kapso'?live.filter(x=>kapsoAccounts.countsTowardMainCapacity(x.bot_id)):live;
+  const secondAccountConnected=provider==='kapso'?new Set(live.filter(x=>!kapsoAccounts.countsTowardMainCapacity(x.bot_id)&&x.status==='connected').map(x=>x.bot_id)).size:0;
+  const connected=new Set(mainLive.filter(x=>x.status==='connected').map(x=>x.bot_id)).size;
+  const connecting=new Set(mainLive.filter(x=>x.status==='connecting').map(x=>x.bot_id)).size;
   const limit=Number(cfg&&cfg.connected_number_limit||0);
   const used=connected+connecting;
   const percent=limit>0?Math.round((used/limit)*1000)/10:null;
@@ -97,7 +107,8 @@ async function capacitySnapshot(provider='kapso'){
     remaining:Math.max(limit-used,0),
     percentage:percent,
     waitingCount:waiting.length,
-    waiting
+    waiting,
+    secondAccountConnected
   };
 }
 module.exports={reserveProviderCapacity,alertCapacityWait,markReleased,capacitySnapshot};

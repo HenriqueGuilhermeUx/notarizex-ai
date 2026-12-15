@@ -4,6 +4,7 @@ const {WhatsAppClient}=require('@kapso/whatsapp-cloud-api');
 const nexaReactive=require('./lib/nexa-reactive-onboarding');
 const voice=require('./lib/whatsapp-voice');
 const seuDireito=require('./lib/seu-direito-whatsapp');
+const kapsoAccounts=require('./lib/kapso-accounts');
 
 const headers={'Content-Type':'application/json','Access-Control-Allow-Origin':'*'};
 function reply(c,b){return{statusCode:c,headers,body:JSON.stringify(b)}}
@@ -14,7 +15,7 @@ function header(ev,name){const h=ev.headers||{};return h[name]||h[name.toLowerCa
 function rawBuffer(ev){return ev.isBase64Encoded?Buffer.from(ev.body||'','base64'):Buffer.from(String(ev.body||''),'utf8')}
 function safeEqual(a,b){if(!a||!b)return false;const x=Buffer.from(String(a)),y=Buffer.from(String(b));return x.length===y.length&&crypto.timingSafeEqual(x,y)}
 function verifyHmac(raw,signature,secret){if(!signature||!secret)return false;const expected=crypto.createHmac('sha256',secret).update(raw).digest('hex');return safeEqual(expected,signature)}
-function authorized(ev,raw){const signature=clean(header(ev,'x-webhook-signature'));const secret=clean(env('KAPSO_MESSAGE_WEBHOOK_SECRET'));if(signature&&secret)return verifyHmac(raw,signature,secret);const legacy=clean(env('KAPSO_WEBHOOK_TOKEN'));const supplied=clean(ev.queryStringParameters&&ev.queryStringParameters.token);return Boolean(legacy&&supplied&&safeEqual(legacy,supplied))}
+function authorized(ev,raw){return kapsoAccounts.authorizedWebhook({signature:clean(header(ev,'x-webhook-signature')),legacyToken:env('KAPSO_WEBHOOK_TOKEN'),suppliedToken:clean(ev.queryStringParameters&&ev.queryStringParameters.token)},raw)}
 async function db(path,opt={}){const url=env('SUPABASE_URL'),key=env('SUPABASE_SERVICE_ROLE_KEY');if(!url||!key)throw new Error('Supabase service role nao configurado');return fetch(url+'/rest/v1/'+path,{...opt,headers:{'Content-Type':'application/json',apikey:key,Authorization:'Bearer '+key,...(opt.headers||{})}})}
 async function createAudit(data){try{const r=await db('smartbot_kapso_webhook_events',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(data)});if(!r.ok)return null;const rows=await r.json();return rows[0]&&rows[0].id}catch(e){return null}}
 async function updateAudit(id,status,error){if(!id)return;try{await db('smartbot_kapso_webhook_events?id=eq.'+encodeURIComponent(id),{method:'PATCH',headers:{Prefer:'return=minimal'},body:JSON.stringify({status,error:error||null,processed_at:new Date().toISOString()})})}catch(e){}}
@@ -25,8 +26,11 @@ function v2Inbound(raw){if(!raw||!raw.message||!raw.phone_number_id)return null;
 async function upsertInbox(botId,phone,name,text,intent,status='new'){const r=await db('smartbot_whatsapp_inbox?bot_id=eq.'+encodeURIComponent(botId)+'&contact_phone=eq.'+encodeURIComponent(phone)+'&limit=1');const rows=r.ok?await r.json():[];const patch={bot_id:botId,contact_phone:phone,contact_name:name||rows[0]?.contact_name||null,last_message:text,intent,status,source:'whatsapp_kapso',updated_at:new Date().toISOString()};let w;if(rows[0])w=await db('smartbot_whatsapp_inbox?id=eq.'+rows[0].id,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify(patch)});else w=await db('smartbot_whatsapp_inbox',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify(patch)});if(!w.ok)throw new Error(await w.text());return (await w.json())[0]}
 async function saveInbound(botId,inbox,phone,name,text,msg,raw){const r=await db('smartbot_whatsapp_messages',{method:'POST',headers:{Prefer:'return=minimal'},body:JSON.stringify({bot_id:botId,inbox_id:inbox&&inbox.id,direction:'inbound',contact_phone:phone,contact_name:name,message:text,provider:'kapso',provider_message_id:clean(msg&&msg.id)||null,payload:raw,delivery_status:'received',status_updated_at:new Date().toISOString()})});if(!r.ok)throw new Error(await r.text())}
 async function callBrain(botId,phone,name,text){try{const r=await fetch((env('URL')||'https://smartbots.club')+'/.netlify/functions/smartbot-conversation-router',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({botId,visitorId:'wa_'+phone,channel:'whatsapp',contactPhone:phone,contactName:name||null,message:text})});const j=await r.json().catch(()=>({success:false}));if(!r.ok)return{success:false,error:j.error||('brain http '+r.status)};return j}catch(e){return{success:false,error:e.message}}}
-function kapsoClient(){const apiKey=env('KAPSO_API_KEY');return apiKey?new WhatsAppClient({baseUrl:'https://api.kapso.ai/meta/whatsapp',kapsoApiKey:apiKey}):null}
-async function sendReply(phoneNumberId,to,body){const client=kapsoClient();if(!client||!phoneNumberId||!body)return null;return client.messages.sendText({phoneNumberId,to,body})}
+// Segunda conta Kapso: o bot do Seu Direito responde com a chave da
+// conta dele (KAPSO_API_KEY_SEU_DIREITO); sem ela, sem cliente e sem
+// envio (falha fechada). Outros bots seguem na KAPSO_API_KEY atual.
+function kapsoClient(botId){const apiKey=kapsoAccounts.kapsoApiKeyForBot(botId);return apiKey?new WhatsAppClient({baseUrl:'https://api.kapso.ai/meta/whatsapp',kapsoApiKey:apiKey}):null}
+async function sendReply(phoneNumberId,to,body,botId){const client=kapsoClient(botId);if(!client||!phoneNumberId||!body)return null;return client.messages.sendText({phoneNumberId,to,body})}
 async function getNexaInbox(botId,phone) {
   const r=await db('smartbot_whatsapp_inbox?bot_id=eq.'+encodeURIComponent(botId)+
     '&contact_phone=eq.'+encodeURIComponent(phone)+'&select=id,status&limit=1');
@@ -130,8 +134,8 @@ async function handleInbound(item,raw) {
   let fromAudio=false;
   if(audioIn) {
     const heard=await voice.resolveInboundText(item.message,'',{
-      client:kapsoClient(),phoneNumberId:item.phoneNumberId,
-      apiKey:env('KAPSO_API_KEY'),openAiApiKey:env('OPENAI_API_KEY')
+      client:kapsoClient(cfg.bot_id),phoneNumberId:item.phoneNumberId,
+      apiKey:kapsoAccounts.kapsoApiKeyForBot(cfg.bot_id),openAiApiKey:env('OPENAI_API_KEY')
     });
     fromAudio=true;
     await recordUsage(cfg.bot_id,'whatsapp_audio_received','inbound',
@@ -139,7 +143,7 @@ async function handleInbound(item,raw) {
     if(!heard.text) {
       const inbox=await upsertInbox(cfg.bot_id,item.phone,item.name,'[áudio não compreendido]','duvida','new');
       await saveInbound(cfg.bot_id,inbox,item.phone,item.name,'[áudio não compreendido]',item.message,{removed_audio_payload:true});
-      if(cfg.auto_reply===true) await sendReply(item.phoneNumberId,item.phone,voice.AUDIO_NOT_UNDERSTOOD).catch(()=>null);
+      if(cfg.auto_reply===true) await sendReply(item.phoneNumberId,item.phone,voice.AUDIO_NOT_UNDERSTOOD,cfg.bot_id).catch(()=>null);
       return {handled:true,inboxId:inbox.id,reason:'audio_not_understood',audioSource:heard.source};
     }
     item={...item,text:heard.text};
@@ -225,7 +229,7 @@ async function handleInbound(item,raw) {
     humanPendingBefore:Boolean(originalInbox?.status==='human_needed'),
   });
   if(cfg.auto_reply===true&&brain.success&&brain.reply) {
-    const sent=await sendReply(item.phoneNumberId,item.phone,brain.reply);
+    const sent=await sendReply(item.phoneNumberId,item.phone,brain.reply,cfg.bot_id);
     const providerMessageId=clean(sent&&sent.messages&&sent.messages[0]&&sent.messages[0].id)||null;
     await db('smartbot_whatsapp_messages',{
       method:'POST',headers:{Prefer:'return=minimal'},
@@ -251,7 +255,7 @@ async function handleInbound(item,raw) {
     // sendo enviado sempre.
     if(providerMessageId&&!sensitive&&!isSeuDireito&&voice.shouldReplyWithVoice({cfg,fromAudio,reply:brain.reply})) {
       try {
-        const voiceSent=await voice.sendVoiceNote({client:kapsoClient(),phoneNumberId:item.phoneNumberId,to:item.phone,text:brain.reply});
+        const voiceSent=await voice.sendVoiceNote({client:kapsoClient(cfg.bot_id),phoneNumberId:item.phoneNumberId,to:item.phone,text:brain.reply});
         const voiceId=clean(voiceSent&&voiceSent.messages&&voiceSent.messages[0]&&voiceSent.messages[0].id)||null;
         if(voiceId) await recordUsage(cfg.bot_id,'whatsapp_voice_reply_sent','outbound',{providerMessageId:voiceId,intent});
       } catch(e) {
