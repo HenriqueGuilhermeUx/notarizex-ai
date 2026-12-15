@@ -35,7 +35,7 @@ function sign(raw, valor) {
 
 test('Seu Direito usa a segunda chave; outros bots seguem na atual', () => {
   assert.equal(lib.kapsoApiKeyForBot(BOT, ENV), VALOR_SEU_DIREITO);
-  assert.equal(lib.kapsoApiKeyForBot('site-nexa-20260923-live', ENV), VALOR_PRINCIPAL);
+  assert.equal(lib.kapsoApiKeyForBot('outro-bot-exemplo', ENV), VALOR_PRINCIPAL);
   assert.equal(lib.kapsoApiKeyForBot('qualquer-cliente', ENV), VALOR_PRINCIPAL);
   assert.equal(lib.kapsoApiKeyForBot('', ENV), VALOR_PRINCIPAL);
 });
